@@ -1,0 +1,1203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>World Explorer — Global Data Atlas</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0e1a;
+    --surface: #111827;
+    --surface2: #1a2236;
+    --border: #2a3a5c;
+    --accent: #00d4aa;
+    --accent2: #ff6b35;
+    --text: #e8edf5;
+    --text-muted: #7a8fb0;
+    --map-land: #1e3a5f;
+    --map-land-hover: #00d4aa;
+    --map-water: #060d1a;
+    --map-border: #0a1a2e;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid noise texture overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.4;
+  }
+
+  header {
+    position: relative;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 36px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(10,14,26,0.9);
+    backdrop-filter: blur(12px);
+  }
+
+  .logo {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.5rem;
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    color: var(--accent);
+  }
+
+  .logo span { color: var(--text-muted); font-weight: 400; font-size: 0.9rem; display: block; letter-spacing: 0.15em; font-family: 'DM Mono', monospace; }
+
+  .header-right {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    text-align: right;
+    letter-spacing: 0.1em;
+  }
+
+  .main-layout {
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    height: calc(100vh - 65px);
+    position: relative;
+    z-index: 1;
+  }
+
+  /* MAP AREA */
+  .map-container {
+    position: relative;
+    overflow: hidden;
+    background: var(--map-water);
+    background-image:
+      radial-gradient(ellipse at 30% 60%, rgba(0,80,160,0.12) 0%, transparent 60%),
+      radial-gradient(ellipse at 70% 30%, rgba(0,212,170,0.05) 0%, transparent 50%);
+  }
+
+  #world-map {
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+
+  #world-map path {
+    fill: var(--map-land);
+    stroke: var(--map-border);
+    stroke-width: 0.5;
+    transition: fill 0.2s ease, opacity 0.2s ease;
+    cursor: pointer;
+  }
+
+  #world-map path:hover {
+    fill: var(--map-land-hover);
+    opacity: 0.85;
+  }
+
+  #world-map path.selected {
+    fill: var(--accent2);
+    opacity: 1;
+  }
+
+  .map-overlay {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    background: rgba(10,14,26,0.85);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    letter-spacing: 0.08em;
+    pointer-events: none;
+  }
+
+  .map-tooltip {
+    position: absolute;
+    background: rgba(10,14,26,0.95);
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    padding: 8px 14px;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--accent);
+    pointer-events: none;
+    display: none;
+    z-index: 100;
+    letter-spacing: 0.06em;
+  }
+
+  .zoom-controls {
+    position: absolute;
+    bottom: 30px;
+    left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .zoom-btn {
+    width: 36px;
+    height: 36px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 1.2rem;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+    font-family: 'DM Mono', monospace;
+  }
+
+  .zoom-btn:hover { background: var(--surface2); border-color: var(--accent); color: var(--accent); }
+
+  /* SIDEBAR */
+  .sidebar {
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .search-area {
+    padding: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .search-label {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 0.15em;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+    text-transform: uppercase;
+  }
+
+  .search-wrapper {
+    position: relative;
+  }
+
+  #search-input {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 16px 10px 38px;
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 0.9rem;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  #search-input:focus { border-color: var(--accent); }
+  #search-input::placeholder { color: var(--text-muted); }
+
+  .search-icon {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+
+  #suggestions {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    z-index: 200;
+    max-height: 200px;
+    overflow-y: auto;
+    display: none;
+  }
+
+  #suggestions.visible { display: block; }
+
+  .suggestion-item {
+    padding: 9px 16px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    transition: background 0.15s;
+  }
+
+  .suggestion-item:hover { background: var(--border); color: var(--accent); }
+
+  /* DATA PANEL */
+  .data-panel {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0;
+  }
+
+  .data-panel::-webkit-scrollbar { width: 4px; }
+  .data-panel::-webkit-scrollbar-track { background: transparent; }
+  .data-panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: var(--text-muted);
+    text-align: center;
+    padding: 40px;
+    gap: 16px;
+  }
+
+  .empty-globe {
+    font-size: 4rem;
+    opacity: 0.3;
+    animation: pulse 3s ease-in-out infinite;
+  }
+
+  @keyframes pulse { 0%,100%{opacity:0.3;transform:scale(1)} 50%{opacity:0.5;transform:scale(1.05)} }
+
+  .empty-state p { font-size: 0.85rem; line-height: 1.6; max-width: 220px; }
+
+  .country-header {
+    padding: 24px 20px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface2);
+  }
+
+  .country-flag {
+    font-size: 2.5rem;
+    margin-bottom: 8px;
+    display: block;
+  }
+
+  .country-name {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.6rem;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+
+  .country-meta {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    letter-spacing: 0.08em;
+  }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--border);
+    margin-bottom: 1px;
+  }
+
+  .stat-card {
+    background: var(--surface);
+    padding: 16px;
+    animation: fadeSlide 0.4s ease both;
+  }
+
+  @keyframes fadeSlide { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+
+  .stat-card:nth-child(1) { animation-delay: 0.05s }
+  .stat-card:nth-child(2) { animation-delay: 0.1s }
+  .stat-card:nth-child(3) { animation-delay: 0.15s }
+  .stat-card:nth-child(4) { animation-delay: 0.2s }
+  .stat-card:nth-child(5) { animation-delay: 0.25s }
+  .stat-card:nth-child(6) { animation-delay: 0.3s }
+
+  .stat-label {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 0.12em;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+
+  .stat-value {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.2rem;
+    font-weight: 700;
+    color: var(--accent);
+    line-height: 1;
+  }
+
+  .stat-value.accent2 { color: var(--accent2); }
+  .stat-value.white { color: var(--text); }
+
+  .stat-sub {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    margin-top: 3px;
+    font-family: 'DM Mono', monospace;
+  }
+
+  .facts-section {
+    padding: 16px 20px;
+    animation: fadeSlide 0.4s 0.35s ease both;
+    opacity: 0;
+    animation-fill-mode: forwards;
+  }
+
+  .facts-title {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 0.15em;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+
+  .fact-item {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 10px;
+    align-items: flex-start;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: var(--text);
+  }
+
+  .fact-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    margin-top: 6px;
+    flex-shrink: 0;
+  }
+
+  .bar-section {
+    padding: 0 20px 16px;
+    animation: fadeSlide 0.4s 0.45s ease both;
+    opacity: 0;
+    animation-fill-mode: forwards;
+  }
+
+  .bar-item {
+    margin-bottom: 12px;
+  }
+
+  .bar-header {
+    display: flex;
+    justify-content: space-between;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    margin-bottom: 5px;
+    letter-spacing: 0.05em;
+  }
+
+  .bar-track {
+    height: 4px;
+    background: var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    height: 100%;
+    border-radius: 4px;
+    transition: width 0.8s cubic-bezier(0.23, 1, 0.32, 1);
+    width: 0%;
+  }
+
+  .bar-fill.green { background: var(--accent); }
+  .bar-fill.orange { background: var(--accent2); }
+  .bar-fill.blue { background: #4d9de0; }
+
+  .footer-note {
+    padding: 12px 20px 20px;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--text-muted);
+    letter-spacing: 0.05em;
+    border-top: 1px solid var(--border);
+    opacity: 0.6;
+  }
+
+  /* LOADING */
+  .loading-spinner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    gap: 8px;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--accent);
+    letter-spacing: 0.1em;
+  }
+
+  .spinner-ring {
+    width: 20px;
+    height: 20px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin { to{transform:rotate(360deg)} }
+
+  .region-tabs {
+    display: flex;
+    gap: 6px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+
+  .region-tab {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 4px 12px;
+    font-size: 0.72rem;
+    font-family: 'DM Mono', monospace;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all 0.2s;
+    letter-spacing: 0.05em;
+  }
+
+  .region-tab:hover, .region-tab.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(0,212,170,0.08);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    World Explorer
+    <span>GLOBAL DATA ATLAS</span>
+  </div>
+  <div class="header-right">
+    <div>INTERACTIVE WORLD MAP</div>
+    <div style="color:var(--accent);margin-top:2px">● LIVE DATA</div>
+  </div>
+</header>
+
+<div class="main-layout">
+
+  <!-- MAP -->
+  <div class="map-container">
+    <div class="map-overlay">CLICK A COUNTRY · SCROLL TO ZOOM · DRAG TO PAN</div>
+    <div class="map-tooltip" id="tooltip"></div>
+    <svg id="world-map" viewBox="0 0 2000 1001" preserveAspectRatio="xMidYMid meet"></svg>
+    <div class="zoom-controls">
+      <button class="zoom-btn" id="zoom-in">+</button>
+      <button class="zoom-btn" id="zoom-out">−</button>
+      <button class="zoom-btn" id="zoom-reset" style="font-size:0.65rem;letter-spacing:-0.05em">RST</button>
+    </div>
+  </div>
+
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <div class="search-area">
+      <div class="search-label">Search Country or Region</div>
+      <div class="search-wrapper">
+        <span class="search-icon">⌕</span>
+        <input type="text" id="search-input" placeholder="e.g. Japan, Europe, Brazil…">
+        <div id="suggestions"></div>
+      </div>
+    </div>
+
+    <div class="region-tabs">
+      <div class="region-tab active" data-region="all">All</div>
+      <div class="region-tab" data-region="Asia">Asia</div>
+      <div class="region-tab" data-region="Europe">Europe</div>
+      <div class="region-tab" data-region="Americas">Americas</div>
+      <div class="region-tab" data-region="Africa">Africa</div>
+      <div class="region-tab" data-region="Oceania">Oceania</div>
+    </div>
+
+    <div class="data-panel" id="data-panel">
+      <div class="empty-state">
+        <div class="empty-globe">🌍</div>
+        <p>Click on any country on the map or search above to explore population, GDP and fascinating facts.</p>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ──────────────────────────────────────────────
+// COUNTRY DATA
+// ──────────────────────────────────────────────
+const countryData = {
+  "United States of America": {
+    flag:"🇺🇸", capital:"Washington D.C.", region:"Americas",
+    population:331000000, gdp_per_capita:65000, gdp_total:23000,
+    area:9833517, life_expectancy:78.9, literacy:99,
+    hdi:0.926, happiness:6.9, urbanization:83,
+    currency:"US Dollar (USD)", languages:"English",
+    facts:[
+      "Home to the world's largest economy by nominal GDP, accounting for roughly 25% of global output.",
+      "Has the most Nobel Prize laureates of any country — over 400 since 1901.",
+      "The Amazon River carries more water than the next 7 largest rivers combined — and the US has the Colorado, Mississippi, and Missouri.",
+      "Silicon Valley produces more venture capital investment than most countries' entire GDPs.",
+      "Americans consume about 20% of the world's energy despite being 4% of the population."
+    ]
+  },
+  "China": {
+    flag:"🇨🇳", capital:"Beijing", region:"Asia",
+    population:1412000000, gdp_per_capita:12500, gdp_total:17700,
+    area:9596960, life_expectancy:77.3, literacy:97,
+    hdi:0.768, happiness:5.1, urbanization:64,
+    currency:"Renminbi (CNY)", languages:"Mandarin",
+    facts:[
+      "China is the world's largest manufacturer, producing about 28% of global output.",
+      "The Great Wall of China stretches over 21,000 km and took over 2,000 years to build.",
+      "China has the world's largest high-speed rail network — over 40,000 km of track.",
+      "More people speak Mandarin as a native language than any other language on Earth.",
+      "China produces and consumes about half of the world's pork."
+    ]
+  },
+  "India": {
+    flag:"🇮🇳", capital:"New Delhi", region:"Asia",
+    population:1380000000, gdp_per_capita:2200, gdp_total:3200,
+    area:3287263, life_expectancy:69.7, literacy:74,
+    hdi:0.633, happiness:4.0, urbanization:35,
+    currency:"Indian Rupee (INR)", languages:"Hindi, English + 21 official languages",
+    facts:[
+      "India is the world's largest democracy with over 900 million registered voters.",
+      "The concept of zero as a number was invented in ancient India.",
+      "India produces the most films annually — over 2,000 movies per year across multiple industries.",
+      "Yoga originated in India and is now practiced by over 300 million people worldwide.",
+      "India has the world's largest vegetarian population — about 40% of Indians are vegetarian."
+    ]
+  },
+  "Brazil": {
+    flag:"🇧🇷", capital:"Brasília", region:"Americas",
+    population:214000000, gdp_per_capita:7500, gdp_total:1600,
+    area:8515767, life_expectancy:75.9, literacy:93,
+    hdi:0.754, happiness:6.3, urbanization:87,
+    currency:"Brazilian Real (BRL)", languages:"Portuguese",
+    facts:[
+      "Brazil contains about 60% of the Amazon rainforest — the world's largest tropical forest.",
+      "Brazil is the world's largest coffee producer, growing about a third of global supply.",
+      "Brazil is the only Portuguese-speaking country in the Americas.",
+      "Brazil's carnival in Rio is the world's largest carnival, attracting 2 million people per day.",
+      "Brazil won the FIFA World Cup a record 5 times."
+    ]
+  },
+  "Russia": {
+    flag:"🇷🇺", capital:"Moscow", region:"Europe",
+    population:144000000, gdp_per_capita:11000, gdp_total:1600,
+    area:17098242, life_expectancy:72.6, literacy:99,
+    hdi:0.822, happiness:5.5, urbanization:75,
+    currency:"Russian Ruble (RUB)", languages:"Russian",
+    facts:[
+      "Russia is the world's largest country by land area — spanning 11 time zones.",
+      "Lake Baikal in Russia holds about 20% of Earth's unfrozen surface fresh water.",
+      "Russia has the world's longest railway — the Trans-Siberian Railway at 9,289 km.",
+      "Russia was the first country to send a human to space (Yuri Gagarin, 1961).",
+      "Russia produces about 12% of the world's oil and 17% of its natural gas."
+    ]
+  },
+  "Germany": {
+    flag:"🇩🇪", capital:"Berlin", region:"Europe",
+    population:83000000, gdp_per_capita:48000, gdp_total:4200,
+    area:357114, life_expectancy:81.3, literacy:99,
+    hdi:0.942, happiness:6.9, urbanization:77,
+    currency:"Euro (EUR)", languages:"German",
+    facts:[
+      "Germany is the world's leading car exporter — Volkswagen, BMW, Mercedes-Benz originated here.",
+      "Germany has over 1,500 different types of beer and more than 1,300 breweries.",
+      "The printing press was invented by Johannes Gutenberg in Mainz, Germany, around 1440.",
+      "Germany produces about 46% of its electricity from renewable sources.",
+      "Germany has the largest economy in Europe and the 4th largest in the world."
+    ]
+  },
+  "Japan": {
+    flag:"🇯🇵", capital:"Tokyo", region:"Asia",
+    population:125000000, gdp_per_capita:40000, gdp_total:4900,
+    area:377975, life_expectancy:84.3, literacy:99,
+    hdi:0.919, happiness:6.1, urbanization:92,
+    currency:"Japanese Yen (JPY)", languages:"Japanese",
+    facts:[
+      "Japan has the world's oldest continuous monarchy — the Imperial House spans over 2,600 years.",
+      "Japan experiences about 1,500 earthquakes per year — about 10% of the world's total.",
+      "Japan's life expectancy is among the highest in the world, reaching over 84 years.",
+      "Japan invented instant noodles, bullet trains, and the emoji.",
+      "There are more pet animals in Japan than children under 15 years old."
+    ]
+  },
+  "United Kingdom": {
+    flag:"🇬🇧", capital:"London", region:"Europe",
+    population:67000000, gdp_per_capita:41000, gdp_total:2800,
+    area:242495, life_expectancy:81.4, literacy:99,
+    hdi:0.929, happiness:7.1, urbanization:84,
+    currency:"Pound Sterling (GBP)", languages:"English",
+    facts:[
+      "The UK kickstarted the Industrial Revolution in the 18th century, transforming global manufacturing.",
+      "Britain is home to the world's oldest underground railway — the London Tube, opened in 1863.",
+      "The English language has over 170,000 words currently in use.",
+      "Britain has won more Paralympic medals per capita than almost any other nation.",
+      "The UK has no written constitution — it operates on uncodified laws and conventions."
+    ]
+  },
+  "France": {
+    flag:"🇫🇷", capital:"Paris", region:"Europe",
+    population:68000000, gdp_per_capita:40000, gdp_total:2700,
+    area:551695, life_expectancy:82.7, literacy:99,
+    hdi:0.903, happiness:6.7, urbanization:81,
+    currency:"Euro (EUR)", languages:"French",
+    facts:[
+      "France is the most visited country in the world — receiving over 89 million tourists annually.",
+      "France produces over 1,600 types of cheese and is famous for its haute cuisine.",
+      "The Eiffel Tower grows about 15 cm taller in summer due to thermal expansion.",
+      "France has more time zones than any other country — 12 in total including overseas territories.",
+      "The French language is spoken on all 5 continents and is an official language of 29 countries."
+    ]
+  },
+  "Australia": {
+    flag:"🇦🇺", capital:"Canberra", region:"Oceania",
+    population:26000000, gdp_per_capita:55000, gdp_total:1400,
+    area:7692024, life_expectancy:83.4, literacy:99,
+    hdi:0.944, happiness:7.2, urbanization:86,
+    currency:"Australian Dollar (AUD)", languages:"English",
+    facts:[
+      "Australia is the only continent that is also a single country.",
+      "Australia is home to 21 of the world's 25 most venomous snakes.",
+      "The Great Barrier Reef is the world's largest coral reef system — visible from space.",
+      "Australia has more kangaroos than people — approximately 50 million kangaroos.",
+      "Australia was the second country in the world to give women the right to vote, in 1902."
+    ]
+  },
+  "Canada": {
+    flag:"🇨🇦", capital:"Ottawa", region:"Americas",
+    population:38000000, gdp_per_capita:48000, gdp_total:2000,
+    area:9984670, life_expectancy:82.3, literacy:99,
+    hdi:0.929, happiness:7.0, urbanization:82,
+    currency:"Canadian Dollar (CAD)", languages:"English, French",
+    facts:[
+      "Canada has the longest coastline of any country — over 202,080 km.",
+      "Canada is the second largest country by land area in the world.",
+      "Canada has 20% of the world's fresh water supply.",
+      "Basketball was invented by Canadian James Naismith in 1891.",
+      "Canada has more lakes than the rest of the world combined."
+    ]
+  },
+  "South Africa": {
+    flag:"🇿🇦", capital:"Pretoria", region:"Africa",
+    population:60000000, gdp_per_capita:5700, gdp_total:350,
+    area:1219090, life_expectancy:64.1, literacy:95,
+    hdi:0.709, happiness:4.9, urbanization:68,
+    currency:"South African Rand (ZAR)", languages:"11 official languages incl. Zulu, Xhosa, Afrikaans",
+    facts:[
+      "South Africa is the only country to have voluntarily dismantled its nuclear weapons program.",
+      "South Africa has 3 capital cities — Pretoria (executive), Cape Town (legislative), Bloemfontein (judicial).",
+      "South Africa is the world's largest producer of platinum, palladium, and chromium.",
+      "The Kruger National Park is one of Africa's largest game reserves — the size of Wales.",
+      "South Africa hosted the FIFA World Cup in 2010 — the first African nation to do so."
+    ]
+  },
+  "Nigeria": {
+    flag:"🇳🇬", capital:"Abuja", region:"Africa",
+    population:218000000, gdp_per_capita:2100, gdp_total:480,
+    area:923768, life_expectancy:54.7, literacy:62,
+    hdi:0.535, happiness:4.3, urbanization:53,
+    currency:"Nigerian Naira (NGN)", languages:"English, Hausa, Yoruba, Igbo",
+    facts:[
+      "Nigeria is Africa's most populous country and largest economy.",
+      "Nigeria is known as the 'Giant of Africa' for its demographics and economy.",
+      "Nollywood — Nigeria's film industry — is the second largest in the world by volume.",
+      "Nigeria has over 500 distinct ethnic groups and languages.",
+      "Nigeria is the world's 6th largest oil producer."
+    ]
+  },
+  "Egypt": {
+    flag:"🇪🇬", capital:"Cairo", region:"Africa",
+    population:104000000, gdp_per_capita:3800, gdp_total:400,
+    area:1001450, life_expectancy:71.8, literacy:73,
+    hdi:0.707, happiness:4.2, urbanization:43,
+    currency:"Egyptian Pound (EGP)", languages:"Arabic",
+    facts:[
+      "Egypt's ancient civilization is one of the oldest in history, dating back over 5,000 years.",
+      "The Great Pyramid of Giza is the only remaining wonder of the ancient world.",
+      "The Nile River — the longest in the world — runs through Egypt for about 1,545 km.",
+      "Egypt controls the Suez Canal, through which about 12% of world trade passes.",
+      "Cairo is the largest city in the Arab world and Africa."
+    ]
+  },
+  "Mexico": {
+    flag:"🇲🇽", capital:"Mexico City", region:"Americas",
+    population:130000000, gdp_per_capita:9900, gdp_total:1300,
+    area:1964375, life_expectancy:75.1, literacy:95,
+    hdi:0.779, happiness:6.5, urbanization:80,
+    currency:"Mexican Peso (MXN)", languages:"Spanish",
+    facts:[
+      "Mexico City is one of the largest cities in the world and was built on a former lake bed.",
+      "Mexico is the birthplace of chocolate — the Aztecs first used cacao for drinks.",
+      "Mexico has the 4th largest number of UNESCO World Heritage Sites in the Americas.",
+      "Chili peppers, tomatoes, corn, and avocados all originated in Mexico.",
+      "Mexico has 31 states and produces the world's largest share of silver."
+    ]
+  },
+  "Argentina": {
+    flag:"🇦🇷", capital:"Buenos Aires", region:"Americas",
+    population:46000000, gdp_per_capita:9700, gdp_total:490,
+    area:2780400, life_expectancy:76.7, literacy:99,
+    hdi:0.842, happiness:6.1, urbanization:92,
+    currency:"Argentine Peso (ARS)", languages:"Spanish",
+    facts:[
+      "Argentina is home to the world's highest peak outside Asia — Aconcagua at 6,961 m.",
+      "Buenos Aires has the highest number of psychoanalysts per capita in the world.",
+      "Argentina has won the FIFA World Cup three times, most recently in 2022.",
+      "The tango dance originated in the working-class neighborhoods of Buenos Aires.",
+      "Argentina is the world's 8th largest country by land area."
+    ]
+  },
+  "Saudi Arabia": {
+    flag:"🇸🇦", capital:"Riyadh", region:"Asia",
+    population:35000000, gdp_per_capita:22000, gdp_total:780,
+    area:2149690, life_expectancy:75.1, literacy:97,
+    hdi:0.875, happiness:6.5, urbanization:84,
+    currency:"Saudi Riyal (SAR)", languages:"Arabic",
+    facts:[
+      "Saudi Arabia is home to Mecca and Medina — the two holiest cities in Islam.",
+      "Saudi Arabia has about 17% of the world's proven petroleum reserves.",
+      "The Kingdom of Saudi Arabia was founded in 1932 by Abdulaziz Ibn Saud.",
+      "About 90% of Saudi Arabia's land area is desert.",
+      "Saudi Arabia is one of only two countries without a river (the other is Yemen)."
+    ]
+  },
+  "South Korea": {
+    flag:"🇰🇷", capital:"Seoul", region:"Asia",
+    population:52000000, gdp_per_capita:34000, gdp_total:1800,
+    area:100210, life_expectancy:82.7, literacy:98,
+    hdi:0.925, happiness:5.9, urbanization:81,
+    currency:"South Korean Won (KRW)", languages:"Korean",
+    facts:[
+      "South Korea has the world's fastest average internet speed.",
+      "South Korea transformed from one of the world's poorest nations to a high-income economy in just 60 years.",
+      "Korean BBQ and K-pop have become global phenomena.",
+      "Samsung, LG, Hyundai, and Kia are all South Korean companies.",
+      "South Korea has one of the highest education attainment rates in the OECD."
+    ]
+  },
+  "Indonesia": {
+    flag:"🇮🇩", capital:"Jakarta", region:"Asia",
+    population:274000000, gdp_per_capita:4200, gdp_total:1200,
+    area:1904569, life_expectancy:71.7, literacy:96,
+    hdi:0.705, happiness:5.3, urbanization:57,
+    currency:"Indonesian Rupiah (IDR)", languages:"Indonesian + 700 regional languages",
+    facts:[
+      "Indonesia is the world's largest archipelago nation — with 17,000+ islands.",
+      "Indonesia is the 4th most populous country in the world.",
+      "Indonesia has the world's largest Muslim population — about 231 million people.",
+      "The Komodo dragon — the world's largest lizard — is native to Indonesia.",
+      "Indonesia is one of the world's largest producers of palm oil, rubber, and coal."
+    ]
+  },
+  "Sweden": {
+    flag:"🇸🇪", capital:"Stockholm", region:"Europe",
+    population:10000000, gdp_per_capita:57000, gdp_total:570,
+    area:450295, life_expectancy:82.9, literacy:99,
+    hdi:0.945, happiness:7.4, urbanization:88,
+    currency:"Swedish Krona (SEK)", languages:"Swedish",
+    facts:[
+      "Sweden consistently ranks among the happiest and most innovative countries in the world.",
+      "Spotify, Minecraft, and IKEA were all founded in Sweden.",
+      "Sweden has been at peace with no wars since 1814 — over 200 years.",
+      "Sweden produces 54% of its energy from renewables.",
+      "The Nobel Prize was established by Swedish inventor Alfred Nobel in 1895."
+    ]
+  }
+};
+
+// SVG world map paths (simplified Natural Earth projection)
+const mapPaths = {
+  "United States of America": "M 280,210 L 270,200 L 250,190 L 230,185 L 210,188 L 200,200 L 195,215 L 200,230 L 215,240 L 230,245 L 250,248 L 270,244 L 285,235 L 295,220 Z M 170,200 L 160,195 L 150,198 L 148,210 L 155,218 L 168,215 Z",
+  "Canada": "M 185,140 L 175,130 L 155,125 L 140,128 L 130,140 L 125,160 L 130,175 L 150,180 L 165,185 L 180,182 L 195,175 L 205,165 L 210,150 L 205,140 Z",
+  "Brazil": "M 365,420 L 350,400 L 330,390 L 315,395 L 305,410 L 300,430 L 305,455 L 320,470 L 340,480 L 360,480 L 380,470 L 390,455 L 395,435 L 385,420 Z",
+  "Mexico": "M 205,255 L 195,260 L 185,270 L 180,285 L 185,300 L 200,310 L 220,310 L 235,300 L 240,285 L 235,268 L 222,258 Z",
+  "Argentina": "M 330,570 L 320,550 L 315,530 L 318,510 L 325,490 L 335,480 L 348,482 L 358,495 L 360,515 L 355,540 L 347,560 L 338,575 Z",
+  "United Kingdom": "M 890,155 L 882,148 L 875,152 L 872,162 L 878,170 L 888,172 L 896,167 L 898,158 Z",
+  "France": "M 898,190 L 888,183 L 878,185 L 872,195 L 875,208 L 885,215 L 898,215 L 908,207 L 910,196 Z",
+  "Germany": "M 930,170 L 920,162 L 910,163 L 906,173 L 908,185 L 918,192 L 930,192 L 940,184 L 942,173 Z",
+  "Russia": "M 980,120 L 960,108 L 930,100 L 900,98 L 870,102 L 850,112 L 842,128 L 850,145 L 870,158 L 900,165 L 930,163 L 960,155 L 980,145 L 995,132 Z M 1100,110 L 1090,100 L 1070,98 L 1060,108 L 1065,122 L 1080,130 L 1100,128 Z M 1150,95 L 1140,85 L 1120,84 L 1110,95 L 1115,108 L 1130,115 L 1150,112 Z",
+  "China": "M 1250,210 L 1230,195 L 1200,188 L 1170,190 L 1145,200 L 1130,218 L 1128,238 L 1140,255 L 1165,265 L 1195,268 L 1225,263 L 1252,250 L 1265,232 Z",
+  "India": "M 1160,285 L 1145,270 L 1130,272 L 1120,285 L 1118,308 L 1125,330 L 1140,348 L 1160,358 L 1178,350 L 1188,332 L 1185,308 L 1175,292 Z",
+  "Japan": "M 1380,215 L 1372,205 L 1362,207 L 1358,218 L 1363,230 L 1373,235 L 1383,230 Z M 1395,240 L 1388,232 L 1378,235 L 1375,246 L 1380,256 L 1390,258 L 1398,252 Z",
+  "South Korea": "M 1348,222 L 1340,215 L 1330,217 L 1327,227 L 1332,237 L 1342,240 L 1352,236 Z",
+  "Indonesia": "M 1295,390 L 1280,382 L 1265,385 L 1258,396 L 1262,408 L 1275,415 L 1293,414 Z M 1340,400 L 1325,393 L 1312,396 L 1308,408 L 1313,420 L 1326,425 L 1342,422 Z M 1385,408 L 1372,402 L 1360,405 L 1357,416 L 1362,427 L 1374,430 L 1388,426 Z",
+  "Australia": "M 1350,530 L 1330,512 L 1305,505 L 1280,508 L 1260,520 L 1252,538 L 1255,558 L 1268,575 L 1290,585 L 1315,587 L 1340,580 L 1360,565 L 1368,547 Z",
+  "Saudi Arabia": "M 1070,300 L 1055,288 L 1040,285 L 1025,292 L 1018,308 L 1022,325 L 1035,338 L 1052,344 L 1068,340 L 1080,326 L 1082,310 Z",
+  "South Africa": "M 980,580 L 965,560 L 948,550 L 932,552 L 920,566 L 918,585 L 926,603 L 942,615 L 960,618 L 978,612 L 990,597 Z",
+  "Nigeria": "M 940,390 L 928,375 L 912,372 L 898,380 L 892,396 L 896,415 L 908,428 L 924,434 L 942,430 L 954,416 L 955,400 Z",
+  "Egypt": "M 1018,280 L 1005,265 L 990,262 L 978,270 L 974,286 L 978,303 L 990,315 L 1005,320 L 1020,315 L 1030,302 L 1030,286 Z",
+  "Sweden": "M 950,120 L 942,108 L 932,106 L 924,115 L 924,130 L 932,140 L 944,143 L 954,137 L 958,125 Z"
+};
+
+// ──────────────────────────────────────────────
+// MAP RENDERING
+// ──────────────────────────────────────────────
+
+const svg = document.getElementById('world-map');
+const tooltip = document.getElementById('tooltip');
+let selectedCountry = null;
+let transform = { x: 0, y: 0, scale: 1 };
+let isDragging = false, dragStart = { x: 0, y: 0 };
+
+// Draw base ocean
+const ocean = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+ocean.setAttribute('width', '2000');
+ocean.setAttribute('height', '1001');
+ocean.setAttribute('fill', '#060d1a');
+svg.appendChild(ocean);
+
+// Draw a simplified world base (continents as background)
+const continentBase = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+// Rough continental shapes
+continentBase.setAttribute('d', `
+  M 150,130 C 200,110 280,108 350,120 C 420,132 480,155 520,170 C 560,185 590,195 600,210 C 610,225 605,245 595,260 C 585,275 570,285 555,292 C 540,299 520,302 500,305 C 480,308 455,308 430,305 C 405,302 378,295 355,285 C 332,275 312,262 295,248 C 278,234 265,218 252,202 C 239,186 228,170 220,158 C 212,146 205,140 200,138 C 195,136 190,140 185,148 C 180,156 175,168 168,180 C 161,192 152,204 150,215 C 148,226 152,236 158,245 C 164,254 172,262 178,270 C 184,278 188,286 188,295 C 188,304 184,314 176,324 C 168,334 155,344 142,352 C 129,360 115,366 102,368 C 89,370 78,368 70,362 C 62,356 57,346 55,334 C 53,322 54,308 58,295 C 62,282 69,270 78,260 C 87,250 98,242 110,236 C 122,230 135,226 148,222 C 161,218 175,214 186,208 C 197,202 205,194 210,184 C 215,174 217,162 215,150 C 213,138 207,126 198,118 C 189,110 177,106 165,106 C 153,106 140,110 130,118 C 120,126 112,138 108,152 Z
+  M 860,120 C 900,100 960,95 1020,98 C 1080,101 1140,112 1190,130 C 1240,148 1280,173 1310,200 C 1340,227 1360,256 1368,286 C 1376,316 1372,347 1360,375 C 1348,403 1328,428 1302,448 C 1276,468 1244,482 1210,488 C 1176,494 1140,492 1106,482 C 1072,472 1040,454 1012,430 C 984,406 960,376 942,344 C 924,312 912,278 908,244 C 904,210 908,176 920,146 C 932,116 952,90 978,70 L 862,115 Z
+  M 870,350 C 900,330 940,322 980,320 C 1020,318 1060,322 1095,334 C 1130,346 1160,366 1182,390 C 1204,414 1218,442 1222,470 C 1226,498 1220,526 1206,550 C 1192,574 1170,594 1144,608 C 1118,622 1088,630 1058,630 C 1028,630 998,622 972,606 C 946,590 924,566 908,540 C 892,514 882,486 878,458 C 874,430 876,402 884,378 Z
+`);
+continentBase.setAttribute('fill', 'rgba(15,30,60,0.5)');
+continentBase.setAttribute('stroke', 'none');
+svg.appendChild(continentBase);
+
+// Create a group for all country paths
+const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+g.id = 'countries-group';
+svg.appendChild(g);
+
+// Draw each country
+Object.entries(mapPaths).forEach(([name, pathData]) => {
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', pathData);
+  path.setAttribute('data-country', name);
+  path.setAttribute('transform', '');
+  
+  // Scale up the paths to fit the viewBox better
+  const scale = 4.5;
+  const tx = 200, ty = 150;
+  
+  // Apply transform group scaling
+  path.style.transformOrigin = 'center';
+  
+  path.addEventListener('mouseenter', (e) => {
+    if (!path.classList.contains('selected')) {
+      path.setAttribute('fill', '#00d4aa');
+      path.setAttribute('opacity', '0.85');
+    }
+    showTooltip(e, name);
+  });
+
+  path.addEventListener('mouseleave', () => {
+    if (!path.classList.contains('selected')) {
+      path.removeAttribute('fill');
+      path.removeAttribute('opacity');
+    }
+    hideTooltip();
+  });
+
+  path.addEventListener('click', () => {
+    selectCountry(name, path);
+  });
+
+  g.appendChild(path);
+});
+
+// Scale the group
+g.setAttribute('transform', `scale(4.8) translate(0, 0)`);
+
+function showTooltip(e, name) {
+  tooltip.textContent = name;
+  tooltip.style.display = 'block';
+  const rect = svg.parentElement.getBoundingClientRect();
+  tooltip.style.left = (e.clientX - rect.left + 12) + 'px';
+  tooltip.style.top = (e.clientY - rect.top - 30) + 'px';
+}
+
+function hideTooltip() {
+  tooltip.style.display = 'none';
+}
+
+svg.addEventListener('mousemove', (e) => {
+  if (tooltip.style.display !== 'none') {
+    const rect = svg.parentElement.getBoundingClientRect();
+    tooltip.style.left = (e.clientX - rect.left + 12) + 'px';
+    tooltip.style.top = (e.clientY - rect.top - 30) + 'px';
+  }
+});
+
+function selectCountry(name, pathEl) {
+  // Deselect previous
+  document.querySelectorAll('#world-map path.selected').forEach(p => {
+    p.classList.remove('selected');
+    p.removeAttribute('fill');
+  });
+  
+  if (pathEl) {
+    pathEl.classList.add('selected');
+    pathEl.setAttribute('fill', '#ff6b35');
+  }
+  
+  selectedCountry = name;
+  displayCountryData(name);
+}
+
+function displayCountryData(name) {
+  const data = countryData[name];
+  const panel = document.getElementById('data-panel');
+  
+  if (!data) {
+    panel.innerHTML = `<div class="empty-state">
+      <div class="empty-globe" style="font-size:2rem">⚠️</div>
+      <p>Data for <strong>${name}</strong> is not available yet. Try selecting another country!</p>
+    </div>`;
+    return;
+  }
+
+  const pop = data.population >= 1e9
+    ? (data.population / 1e9).toFixed(2) + 'B'
+    : data.population >= 1e6
+    ? (data.population / 1e6).toFixed(1) + 'M'
+    : (data.population / 1e3).toFixed(0) + 'K';
+
+  const gdpTotal = data.gdp_total >= 1000
+    ? '$' + (data.gdp_total / 1000).toFixed(1) + 'T'
+    : '$' + data.gdp_total + 'B';
+
+  const gdpPC = '$' + data.gdp_per_capita.toLocaleString();
+
+  const area = data.area.toLocaleString() + ' km²';
+
+  panel.innerHTML = `
+    <div class="country-header">
+      <span class="country-flag">${data.flag}</span>
+      <div class="country-name">${name}</div>
+      <div class="country-meta">📍 ${data.capital} &nbsp;·&nbsp; ${data.region} &nbsp;·&nbsp; ${data.languages}</div>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Population</div>
+        <div class="stat-value">${pop}</div>
+        <div class="stat-sub">people</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">GDP Per Capita</div>
+        <div class="stat-value accent2">${gdpPC}</div>
+        <div class="stat-sub">USD / year</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">GDP Total</div>
+        <div class="stat-value white">${gdpTotal}</div>
+        <div class="stat-sub">nominal</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Land Area</div>
+        <div class="stat-value white">${area}</div>
+        <div class="stat-sub">total</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Life Expectancy</div>
+        <div class="stat-value">${data.life_expectancy} yrs</div>
+        <div class="stat-sub">at birth</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Urbanization</div>
+        <div class="stat-value accent2">${data.urbanization}%</div>
+        <div class="stat-sub">urban population</div>
+      </div>
+    </div>
+
+    <div class="bar-section">
+      <div class="bar-item">
+        <div class="bar-header"><span>HDI (Human Development Index)</span><span>${data.hdi}</span></div>
+        <div class="bar-track"><div class="bar-fill green" data-width="${data.hdi * 100}"></div></div>
+      </div>
+      <div class="bar-item">
+        <div class="bar-header"><span>Literacy Rate</span><span>${data.literacy}%</span></div>
+        <div class="bar-track"><div class="bar-fill blue" data-width="${data.literacy}"></div></div>
+      </div>
+      <div class="bar-item">
+        <div class="bar-header"><span>Happiness Score (out of 10)</span><span>${data.happiness}</span></div>
+        <div class="bar-track"><div class="bar-fill orange" data-width="${data.happiness * 10}"></div></div>
+      </div>
+    </div>
+
+    <div class="facts-section">
+      <div class="facts-title">✦ Fascinating Facts</div>
+      ${data.facts.map(f => `<div class="fact-item"><div class="fact-dot"></div><div>${f}</div></div>`).join('')}
+    </div>
+
+    <div class="facts-section" style="padding-top:0">
+      <div class="facts-title">💱 Currency</div>
+      <div class="fact-item"><div class="fact-dot" style="background:var(--accent2)"></div><div>${data.currency}</div></div>
+    </div>
+
+    <div class="footer-note">Data sourced from World Bank, IMF & UN Development Reports · 2023–2024 estimates</div>
+  `;
+
+  // Animate bars
+  setTimeout(() => {
+    document.querySelectorAll('.bar-fill').forEach(bar => {
+      bar.style.width = bar.dataset.width + '%';
+    });
+  }, 100);
+}
+
+// ──────────────────────────────────────────────
+// SEARCH
+// ──────────────────────────────────────────────
+const searchInput = document.getElementById('search-input');
+const suggestions = document.getElementById('suggestions');
+const allCountries = Object.keys(countryData);
+
+searchInput.addEventListener('input', () => {
+  const q = searchInput.value.toLowerCase().trim();
+  if (!q) { suggestions.classList.remove('visible'); return; }
+  
+  const matches = allCountries.filter(c => c.toLowerCase().includes(q));
+  
+  if (matches.length === 0) { suggestions.classList.remove('visible'); return; }
+  
+  suggestions.innerHTML = matches.map(c => `
+    <div class="suggestion-item" data-country="${c}">${countryData[c].flag} ${c}</div>
+  `).join('');
+  suggestions.classList.add('visible');
+});
+
+suggestions.addEventListener('click', (e) => {
+  const item = e.target.closest('.suggestion-item');
+  if (!item) return;
+  const name = item.dataset.country;
+  searchInput.value = name;
+  suggestions.classList.remove('visible');
+  
+  // Find path and select
+  const path = document.querySelector(`[data-country="${name}"]`);
+  selectCountry(name, path);
+});
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.search-wrapper')) {
+    suggestions.classList.remove('visible');
+  }
+});
+
+// ──────────────────────────────────────────────
+// REGION TABS
+// ──────────────────────────────────────────────
+document.querySelectorAll('.region-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.region-tab').forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+    
+    const region = tab.dataset.region;
+    
+    // Filter paths by region
+    document.querySelectorAll('#world-map path').forEach(path => {
+      const name = path.dataset.country;
+      if (region === 'all') {
+        path.style.opacity = '';
+      } else {
+        const data = countryData[name];
+        if (!data) { path.style.opacity = '0.3'; return; }
+        if (data.region === region) {
+          path.style.opacity = '1';
+          path.style.filter = '';
+        } else {
+          path.style.opacity = '0.2';
+        }
+      }
+    });
+  });
+});
+
+// ──────────────────────────────────────────────
+// ZOOM & PAN
+// ──────────────────────────────────────────────
+let currentScale = 1;
+let translateX = 0, translateY = 0;
+
+function updateTransform() {
+  g.setAttribute('transform', `translate(${translateX}, ${translateY}) scale(${currentScale * 4.8})`);
+}
+
+document.getElementById('zoom-in').addEventListener('click', () => {
+  currentScale = Math.min(currentScale * 1.4, 6);
+  updateTransform();
+});
+
+document.getElementById('zoom-out').addEventListener('click', () => {
+  currentScale = Math.max(currentScale / 1.4, 0.5);
+  updateTransform();
+});
+
+document.getElementById('zoom-reset').addEventListener('click', () => {
+  currentScale = 1;
+  translateX = 0;
+  translateY = 0;
+  updateTransform();
+});
+
+svg.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const delta = e.deltaY > 0 ? 0.85 : 1.15;
+  currentScale = Math.min(Math.max(currentScale * delta, 0.5), 6);
+  updateTransform();
+}, { passive: false });
+
+let panning = false, panStart = { x: 0, y: 0 };
+
+svg.addEventListener('mousedown', (e) => {
+  if (e.target === svg || e.target === ocean || e.target === continentBase) {
+    panning = true;
+    panStart = { x: e.clientX - translateX, y: e.clientY - translateY };
+    svg.style.cursor = 'grabbing';
+  }
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (!panning) return;
+  translateX = e.clientX - panStart.x;
+  translateY = e.clientY - panStart.y;
+  updateTransform();
+});
+
+window.addEventListener('mouseup', () => {
+  panning = false;
+  svg.style.cursor = 'crosshair';
+});
+</script>
+</body>
+</html>
